@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>دفتر تحصيل الضرائب العقارية</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#1f6b4a">
+<style>
+:root{--bg:#eef2ee;--card:#fff;--ink:#17261f;--line:#b9c9bd;--accent:#1f6b4a;--on:#fff;--red:#a3362c;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101a15;--card:#18251e;--ink:#e6efe9;--line:#3a5044;--accent:#6cc79c;--on:#0d1a13;--red:#ef8d82;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#101a15;--card:#18251e;--ink:#e6efe9;--line:#3a5044;--accent:#6cc79c;--on:#0d1a13;--red:#ef8d82;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Cairo,Tahoma,sans-serif;padding:16px}
+main{max-width:1100px;margin:auto}
+h1{margin:0;font-size:1.7rem;border-bottom:4px double var(--accent);padding-bottom:8px}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:16px 0}
+label{display:block;font-weight:600;font-size:.9rem}
+input{width:100%;font:inherit;padding:7px 10px;border:1px solid var(--line);border-radius:4px;background:var(--card);color:var(--ink)}
+button{font:inherit;font-weight:600;padding:7px 14px;border:1px solid var(--accent);border-radius:4px;background:var(--accent);color:var(--on);cursor:pointer}
+button.alt{background:transparent;color:var(--accent)}
+button.del{background:transparent;color:var(--red);border-color:var(--red)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.bar input{flex:1;min-width:180px;width:auto}
+.wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;white-space:nowrap}
+th,td{border:1px solid var(--line);padding:7px 10px;text-align:right}
+th{color:var(--accent)}
+td button{padding:2px 10px;margin-left:4px}
+#total{font-weight:800;font-size:1.15rem}
+.search{display:flex;align-items:center;gap:10px;background:var(--card);border:2px solid var(--line);border-radius:999px;padding:5px 16px;margin:14px 0}
+.search:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 25%,transparent)}
+.search svg{flex:none;color:var(--accent)}
+.search input{border:0;background:transparent;outline:0}
+.search button{flex:none;padding:2px 12px;border-radius:999px}
+#chips button{border-radius:999px;padding:2px 12px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>دفتر تحصيل الضرائب العقارية - عابد الشورة</h1>
+<p id="msg" role="status">جاري التحميل…</p>
+<form id="f"></form>
+<div class="bar">
+<input id="col" placeholder="اسم خانة جديدة (مثلاً: رقم العقار)" aria-label="اسم خانة جديدة">
+<button type="button" class="alt" id="addCol">أضف خانة للجدول</button>
+</div>
+<div class="bar" id="chips"></div>
+<div class="search"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5"/></svg><input id="q" placeholder="ابحث بالاسم، الموبايل، العنوان أو اليوم" aria-label="بحث"><button type="button" class="alt" id="qx" hidden>إلغاء البحث</button></div>
+<p id="total"></p>
+<div class="bar"><button type="button" id="share">شارك المدفوعات كصورة</button></div>
+<div class="wrap"><table><thead id="h"></thead><tbody id="b"></tbody></table></div>
+<div class="bar"><button type="button" class="del" id="wipe">امسح كل الناس من الدفتر</button></div>
+<div class="bar" id="wipeBox" hidden><p id="wipeText"></p><input id="word" placeholder="اكتب كلمة: مسح" aria-label="اكتب مسح للتأكيد"><button type="button" class="del" id="wipeYes">امسح نهائياً</button><button type="button" class="alt" id="wipeNo">إلغاء</button></div>
+<div class="bar"><button type="button" class="alt" id="backup">احفظ نسخة احتياطية</button><button type="button" class="alt" id="restore">استرجع نسخة احتياطية</button><input type="file" id="file" accept=".json,application/json" hidden></div>
+</main>
+<script>
+const base=[["name","اسم الشخص","text"],["amount","المبلغ المدفوع (جنيه)","number"],["time","وقت الدفع","time"],["date","تاريخ الدفع","date"],["phone","رقم الموبايل","tel"],["address","محل السكن","text"]];
+let view=[],extra=[],rows=[],col,editing=null,ready=false;
+const $=id=>document.getElementById(id);
+const cols=()=>base.concat(extra.map(c=>[c.k,c.t,"text"]));
+const day=d=>d?new Date(d+"T12:00").toLocaleDateString("ar-EG",{weekday:"long"}):"";
+const shown=()=>cols().flatMap(c=>c[0]==="date"?[c,["day","اليوم"]]:[c]);
+const val=(d,k)=>k==="day"?day(d.date):String(d[k]??"");
+function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
+function now(){const d=new Date(),p=n=>String(n).padStart(2,"0");return{date:d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()),time:p(d.getHours())+":"+p(d.getMinutes())}}
+function form(v){
+  v=v||{};const f=$("f");f.textContent="";
+  cols().filter(c=>c[0]!=="time"&&c[0]!=="date").forEach(([k,t,type])=>{const l=el("label",t),i=el("input");i.name=k;i.type=type;i.value=v[k]??"";if(type==="number"){i.min=0;i.step="any"}if(k==="name"||k==="amount")i.required=true;l.append(i);f.append(l)});
+  const bar=el("div",null,"bar");bar.append(el("button",editing?"احفظ التعديل":"أضف للدفتر"));
+  if(editing){const c=el("button","إلغاء","alt");c.type="button";c.onclick=()=>{editing=null;form()};bar.append(c)}
+  const clr=el("button","فضّي كل الخانات","alt");clr.type="button";clr.onclick=()=>{f.querySelectorAll("input").forEach(i=>i.value="");f.querySelector("input").focus()};bar.append(clr);
+  f.append(bar);
+}
+function draw(){
+  const h=$("h"),b=$("b"),q=$("q").value.trim();h.textContent="";b.textContent="";
+  const tr=el("tr");shown().forEach(c=>tr.append(el("th",c[1])));tr.append(el("th",""));h.append(tr);
+  const list=rows.filter(r=>!q||shown().some(c=>val(r.d,c[0]).includes(q))).sort((a,z)=>(z.d.date+z.d.time).localeCompare(a.d.date+a.d.time));
+  $("qx").hidden=!q;
+  const chips=$("chips");chips.textContent="";
+  extra.forEach(c=>{const x=el("button","احذف خانة "+c.t,"del");x.type="button";
+    x.onclick=async()=>{if(x.dataset.sure!=="1"){x.dataset.sure="1";x.textContent="متأكد تحذف "+c.t+"؟";return}
+      await save(()=>col.doc("columns").set({list:extra.filter(e=>e.k!==c.k)}))};chips.append(x)});
+  view=list;
+  let sum=0;
+  list.forEach(r=>{sum+=Number(r.d.amount)||0;const tr=el("tr");shown().forEach(c=>tr.append(el("td",val(r.d,c[0]))));
+    const e=el("button","تعديل","alt"),x=el("button","مسح","del"),td=el("td");
+    e.onclick=()=>{editing=r.id;form(r.d);$("f").scrollIntoView()};
+    x.onclick=async()=>{if(x.dataset.sure!=="1"){x.dataset.sure="1";x.textContent="متأكد؟";return}await save(()=>col.doc(r.id).delete())};
+    td.append(e,x);tr.append(td);b.append(tr)});
+  if(!list.length){const tr=el("tr"),td=el("td",q?"مفيش نتيجة للبحث":"لسه مفيش تسجيلات. ضيف أول دافع من الخانات اللي فوق.");td.colSpan=shown().length+1;tr.append(td);b.append(tr)}
+  $("total").textContent="عدد الدفعات: "+list.length+" — الإجمالي: "+sum.toLocaleString("ar-EG")+" جنيه";
+}
+async function save(fn){
+  if(!ready){$("msg").textContent="البيانات لسه مش متحملة، استنى شوية.";return false}
+  try{await fn();$("msg").textContent="اتحفظ.";return true}catch(e){$("msg").textContent="ما اتحفظش، اتأكد من النت وجرب تاني.";return false}
+}
+$("f").onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));const id=editing||"r"+Date.now();
+  const old=rows.find(r=>r.id===editing);Object.assign(d,old?{time:old.d.time,date:old.d.date}:now());
+  if(await save(()=>col.doc(id).set(d))){editing=null;form()}};
+$("addCol").onclick=async()=>{const t=$("col").value.trim();if(!t)return;
+  if(await save(()=>col.doc("columns").set({list:extra.concat({k:"c"+Date.now(),t})})))$("col").value=""};
+$("q").oninput=draw;
+function pages(){
+  const head=shown().map(c=>c[1]),all=view.map(r=>shown().map(c=>val(r.d,c[0]))),font="22px Tahoma,sans-serif";
+  const m=document.createElement("canvas").getContext("2d");m.font="bold "+font;
+  const w=head.map((h,i)=>Math.ceil(Math.max(m.measureText(h).width,...all.map(x=>m.measureText(x[i]).width)))+30);
+  const W=Math.max(700,w.reduce((a,b)=>a+b,0)+40),out=[];
+  for(let p=0;p<all.length;p+=40){
+    const part=all.slice(p,p+40),c=document.createElement("canvas");c.width=W;c.height=190+part.length*46;
+    const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,W,c.height);g.direction="rtl";g.textAlign="right";g.textBaseline="middle";
+    g.fillStyle="#17261f";g.font="bold 28px Tahoma,sans-serif";g.fillText("دفتر تحصيل الضرائب العقارية - عابد الشورة",W-20,35);
+    g.font=font;g.fillText($("total").textContent,W-20,80);
+    [head,...part].forEach((row,n)=>{const y=110+n*46;let x=W-20;g.font=(n?"":"bold ")+font;
+      row.forEach((t,i)=>{g.strokeStyle="#b9c9bd";g.strokeRect(x-w[i],y,w[i],46);g.fillText(t,x-15,y+23);x-=w[i]})});
+    out.push(c);
+  }
+  return out;
+}
+$("share").onclick=async()=>{
+  if(!view.length){$("msg").textContent="مفيش مدفوعات علشان تتشارك.";return}
+  try{
+    const files=await Promise.all(pages().map((c,i)=>new Promise((ok,no)=>c.toBlob(b=>b?ok(new File([b],"payments-"+(i+1)+".png",{type:"image/png"})):no(),"image/png"))));
+    if(navigator.canShare&&navigator.canShare({files}))await navigator.share({files});
+    else{files.forEach(f=>{const a=el("a");a.href=URL.createObjectURL(f);a.download=f.name;a.click()});$("msg").textContent="الصورة اتحملت، ابعتها من واتساب."}
+  }catch(e){if(e&&e.name!=="AbortError")$("msg").textContent="المشاركة ما نجحتش، جرب تاني."}
+};
+$("qx").onclick=()=>{$("q").value="";draw();$("q").focus()};
+const closeWipe=()=>{$("wipeBox").hidden=true;$("word").value=""};
+$("wipe").onclick=()=>{$("wipeText").textContent="هيتمسح "+rows.length+" تسجيل ومش هينفع ترجعهم.";$("wipeBox").hidden=false};
+$("wipeNo").onclick=closeWipe;
+$("wipeYes").onclick=async()=>{if($("word").value.trim()!=="مسح"){$("wipeText").textContent="اكتب كلمة «مسح» الأول.";return}
+  $("wipeYes").disabled=true;
+  if(await save(async()=>{for(const r of rows.slice())await col.doc(r.id).delete()})){editing=null;form();closeWipe()}
+  $("wipeYes").disabled=false};
+form();draw();
+const KEY="tax-ledger";
+let store;
+function load(){
+  const old=extra.map(c=>c.k).join();extra=store.columns?store.columns.list:[];
+  rows=Object.keys(store).filter(k=>k!=="columns").map(id=>({id,d:store[id]}));
+  if(extra.map(c=>c.k).join()!==old)form(Object.fromEntries(new FormData($("f"))));
+  draw();
+}
+function commit(n){localStorage.setItem(KEY,JSON.stringify(n));store=n;load()}
+col={doc:id=>({set:async d=>commit({...store,[id]:d}),delete:async()=>{const n={...store};delete n[id];commit(n)}})};
+try{store=JSON.parse(localStorage.getItem(KEY)||"{}");ready=true;$("msg").textContent="";load()}
+catch(e){$("msg").textContent="مش قادر أقرا البيانات المحفوظة. ماتمسحش بيانات المتصفح، واسترجع آخر نسخة احتياطية."}
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
+$("backup").onclick=()=>{if(!ready)return;const a=el("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(store)],{type:"application/json"}));a.download="backup-"+now().date+".json";a.click()};
+$("restore").onclick=()=>$("file").click();
+$("file").onchange=async()=>{try{
+  const n=JSON.parse(await $("file").files[0].text());
+  const ok=Object.entries(n).every(([k,v])=>k==="columns"?Array.isArray(v.list):v&&typeof v.name==="string");
+  if(!ok)throw 0;
+  const list=[...(store&&store.columns?store.columns.list:[]),...(n.columns?n.columns.list:[])];
+  commit({...store,...n,columns:{list:[...new Map(list.map(c=>[c.k,c])).values()]}});ready=true;$("msg").textContent="النسخة اترجعت."
+}catch(e){$("msg").textContent="الملف ده مش نسخة احتياطية سليمة."}$("file").value=""};
+</script>
+</body>
+</html>
